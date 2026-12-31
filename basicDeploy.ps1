@@ -85,6 +85,7 @@ if ($adminInput -eq $true)
     # Set up Admin account
     $adminUsername = "SEQAdmin"
     Set-DeployUser -Name $adminUsername -Password $adminPassword -FullName "Administrator Account" -Description "Custom Admin account"
+    Set-LocalUser -Name $adminUsername -PasswordNeverExpires $true -ErrorAction Stop
     Add-DeployGroup -Group "Administrators" -Name $adminUsername
 
     # Prompt for student password
