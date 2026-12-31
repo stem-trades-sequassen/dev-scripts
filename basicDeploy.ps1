@@ -103,8 +103,79 @@ if ($adminInput -eq $true)
 } else {
     Write-Host "No changes made."
 }
-winget install -e --id Python.Python.3.11 --scope machine
-winget install -e --id Microsoft.VisualStudioCode --scope machine
-.\"setup_kerbal_space_program_1.12.5.03190_(64bit)_(60913)"
+# From here on nothing should need input. Problems are collected and listed at the end.
+$problems = @()
 
+# Allow TLS 1.2 for the downloads below
+[System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
 
+# Remove distracting built-in apps. The list of apps to keep is in cleanupApps.ps1.
+try
+{
+    & (Join-Path $PSScriptRoot "cleanupApps.ps1")
+    if ($LASTEXITCODE -ne 0) { $problems += "App cleanup (code $LASTEXITCODE)" }
+}
+catch
+{
+    $problems += "App cleanup ($_)"
+}
+
+# Install Chocolatey with its official install script (https://chocolatey.org/install)
+$chocoExe = "$env:ProgramData\chocolatey\bin\choco.exe"
+if (Test-Path $chocoExe)
+{
+    Write-Host "Chocolatey is already installed."
+} else {
+    try
+    {
+        Set-ExecutionPolicy Bypass -Scope Process -Force
+        Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+    }
+    catch
+    {
+        Write-Host "Chocolatey install error: $_"
+    }
+    if (Test-Path $chocoExe) { Write-Host "Chocolatey installed." } else { Write-Host "Chocolatey was NOT installed. Continuing with the rest of the setup." }
+}
+
+if (-not (Test-Path $chocoExe)) { $problems += "Chocolatey" }
+
+# Install apps without prompts
+foreach ($appId in "Python.Python.3.11", "Microsoft.VisualStudioCode")
+{
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue))
+    {
+        $problems += "$appId (winget is not available)"
+        continue
+    }
+    winget install -e --id $appId --source winget --scope machine --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+    # The two negative codes mean it is already installed / already up to date
+    if ($LASTEXITCODE -notin 0, -1978335135, -1978335189) { $problems += "$appId (winget code $LASTEXITCODE)" }
+}
+
+# Install Kerbal Space Program silently. The installer must be in the same folder as this script.
+$kspSetup = Get-ChildItem -Path $PSScriptRoot -Filter "setup_kerbal_space_program_*.exe" | Select-Object -First 1
+if ($kspSetup)
+{
+    Write-Host "Installing Kerbal Space Program. This can take a while..."
+    try
+    {
+        $kspProcess = Start-Process -FilePath $kspSetup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-" -Wait -PassThru -ErrorAction Stop
+        if ($kspProcess.ExitCode -ne 0) { $problems += "Kerbal Space Program (code $($kspProcess.ExitCode))" }
+    }
+    catch
+    {
+        $problems += "Kerbal Space Program ($_)"
+    }
+} else {
+    $problems += "Kerbal Space Program (installer not found in $PSScriptRoot)"
+}
+
+if ($problems.Count -gt 0)
+{
+    Write-Host "Setup finished, but these need attention:"
+    $problems | ForEach-Object { Write-Host " - $_" }
+} else {
+    Write-Host "Setup finished with no problems."
+}
+Write-Host "If you changed the hostname, restart the laptop to apply it."
